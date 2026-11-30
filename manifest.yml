@@ -1,0 +1,54 @@
+modules:
+  jira:projectPage:
+    - key: roundtrip-manager
+      title: Roundtrip
+      resource: app-ui
+      resolver:
+        function: main
+      layout: blank
+  jira:issuePanel:
+    - key: roundtrip-agent
+      title: Roundtrip context
+      icon: resource:app-ui;mark.svg
+      resource: app-ui
+      resolver:
+        function: main
+  jiraServiceManagement:portalRequestCreatePropertyPanel:
+    - key: roundtrip-intake
+      resource: app-ui
+      resolver:
+        function: main
+      unlicensedAccess:
+        - customer
+  function:
+    - key: main
+      handler: index.handler
+resources:
+  - key: app-ui
+    path: dist
+permissions:
+  scopes:
+    - read:jira-work
+    - read:jira-user
+    - read:servicedesk-request
+    - write:servicedesk-request
+    - read:page:confluence
+    - storage:app
+app:
+  storage:
+    entities:
+      - name: workspace
+        attributes:
+          revision:
+            type: integer
+          data:
+            type: any
+  runtime:
+    name: nodejs24.x
+    memoryMB: 256
+    architecture: arm64
+  compatibility:
+    jira:
+      required: true
+    confluence:
+      required: false
