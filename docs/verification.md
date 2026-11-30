@@ -6,7 +6,11 @@ Forge deployed production 2.4.0 and development 2.5.0. All 53 automated tests pa
 
 In a local Chrome run with recorded procurement evidence, the reviewer opened a timeline, immediately switched to a different case and received the first response late. The new case remained clear until its own timeline arrived. Setup rejected a one-character alias and a 91-day window before saving. At a 390 px mobile viewport, the document fit its 375 px available width. Only the 550 px comparison table scrolled inside its 343 px container.
 
-The live signed installer recognized both owner-administered sites as installed. An unauthenticated visit to the restricted service portal reached its login page. The signed-in native portal and Jira loaded, but the hotspot DNS resolver refused the Atlassian Forge static-content host. Two independent public resolvers returned an address. An installed 2.4.0 portal-to-agent submission and the demo site's 90-day history setting still need verification after browser connectivity is restored. The previous complete hosted run is documented below.
+On the prepared Archive desk, the manager saved a **90-day** history window. A newly opened production view showed the saved setting and classified the original RAA-1 question as **Missing necessary information**. The manager also followed _Film archive service handbook_ through Teamwork Graph to _Reel identification for archive transfers_ and read the published passage: “Film transfers require a reel identifier. General questions about archive opening hours are exempt.”
+
+A signed-in requester opened **Film transfer** in the native JSM portal, entered `Fictional reel IRIS-7/04` and submitted RAA-4. The agent opened **Roundtrip context** on the new issue and saw that exact identifier alongside **Portal submission property · Version 1**. In a fresh manager view, **Measure recent requests** counted three subsequent transfers on the page (RAA-2 through RAA-4), three matching submission markers, three recorded prompts, three with an answer, zero without an answer and zero prompts outside the approved policy. Version 1 remained active after the history change.
+
+The signed installer recognized both owner-administered sites as installed. A signed-out visit to the restricted portal reached its login page. One account exercised the three signed-in views. A portal-only account and a different administrator installing from the unlisted link remain unverified on live Cloud.
 
 ## Native Cloud evidence from 30 November
 
