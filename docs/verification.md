@@ -1,6 +1,14 @@
-# Verification on 30 November 2026
+# Roundtrip verification
 
-## Native Cloud evidence
+## Release check on 1 December 2026
+
+Forge deployed production 2.4.0 and development 2.5.0. All 53 automated tests passed, including the complete resolver workflow from empty setup through rollback. Lint, strict TypeScript, formatting, the production build and the dependency audit passed. The release preserves reviews and drafts on history-only edits, keeps conflicting identifiers distinct and normalizes whitespace-only portal answers on both write and read.
+
+In a local Chrome run with recorded procurement evidence, the reviewer opened a timeline, immediately switched to a different case and received the first response late. The new case remained clear until its own timeline arrived. Setup rejected a one-character alias and a 91-day window before saving. At a 390 px mobile viewport, the document fit its 375 px available width. Only the 550 px comparison table scrolled inside its 343 px container.
+
+The live signed installer recognized both owner-administered sites as installed. An unauthenticated visit to the restricted service portal reached its login page. The signed-in native portal and Jira loaded, but the hotspot DNS resolver refused the Atlassian Forge static-content host. Two independent public resolvers returned an address. An installed 2.4.0 portal-to-agent submission and the demo site's 90-day history setting still need verification after browser connectivity is restored. The previous complete hosted run is documented below.
+
+## Native Cloud evidence from 30 November
 
 Two restricted service projects and two published Confluence policies were created for this exercise on the owner's personal development site. The requests below contain fictional purchases or repairs. Every row has a real portal submission, native public comment and Jira issue. Each was moved through the native workflow to **Done**. Jira returned a null resolution date for all five, so these histories support completion by status category and cannot support a resolution-time statistic.
 

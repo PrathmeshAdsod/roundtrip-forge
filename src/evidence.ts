@@ -65,7 +65,7 @@ function explicitAnswer(body: string, c: Concept) {
       )
     )
       return null;
-    if (answer !== undefined && clean(v) !== clean(answer)) return null;
+    if (answer !== undefined && v !== answer) return null;
     answer = v;
   }
   return answer;
@@ -95,9 +95,9 @@ export function agentValue(record: RecordData, c: Concept, current: string) {
   if (forms.some((f) => !explicitAnswer(c.label + ": " + f.value, c)))
     return null;
   const answers = new Set([
-    ...(mapped ? [clean(mapped)] : []),
-    ...forms.map((f) => clean(f.value)),
-    ...facts.map((f) => clean(f.value!)),
+    ...(mapped ? [mapped] : []),
+    ...forms.map((f) => f.value.trim()),
+    ...facts.map((f) => f.value!),
   ]);
   if (answers.size !== 1) return null;
   const last = facts.at(-1);
@@ -235,8 +235,8 @@ export function findings(
       .filter((f) => f.v !== undefined);
     const field = c.field ? fieldAt(record.changes, c.field, q.at) : undefined;
     const values = new Set([
-      ...facts.flatMap((f) => (f.v ? [clean(f.v)] : [])),
-      ...(field?.value ? [clean(field.value)] : []),
+      ...facts.flatMap((f) => (f.v ? [f.v] : [])),
+      ...(field?.value ? [field.value.trim()] : []),
     ]);
     if (
       ambiguous ||

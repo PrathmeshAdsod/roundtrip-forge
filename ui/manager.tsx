@@ -37,7 +37,10 @@ export function Manager({ api }: { api: Api }) {
     [note, setNote] = useState(""),
     [typeOk, verifyType] = useState(false),
     [sourceOk, verifySource] = useState(false);
-  const [moments, setMoments] = useState<Moment[]>([]);
+  const [timeline, setTimeline] = useState<{
+    token: string;
+    items: Moment[];
+  } | null>(null);
   async function run(f: () => Promise<void>) {
     if (busy) return;
     wait(true);
@@ -86,13 +89,15 @@ export function Manager({ api }: { api: Api }) {
     group =
       report?.groups.find((g) => g.concept === selected) ?? report?.groups[0];
   const row = group?.cases.find((f) => f.token === caseId);
+  const moments =
+    timeline && timeline.token === row?.token ? timeline.items : [];
   const c = state?.config?.concepts.find((v) => v.key === draft?.concept);
   function openCase(f: Finding) {
     pick(f.token);
     setNote("");
     verifyType(false);
     verifySource(false);
-    setMoments([]);
+    setTimeline(null);
   }
   const evidenceArgs = report
     ? { stamp: report.stamp, anchor: report.anchor, cursor: report.cursor }
@@ -370,7 +375,12 @@ export function Manager({ api }: { api: Api }) {
                         <button
                           disabled={busy}
                           onClick={() =>
-                            run(async () => setMoments(await api.timeline(row)))
+                            run(async () =>
+                              setTimeline({
+                                token: row.token,
+                                items: await api.timeline(row),
+                              }),
+                            )
                           }
                         >
                           Read timeline
@@ -421,6 +431,7 @@ export function Manager({ api }: { api: Api }) {
                           Source and reason
                           <textarea
                             value={note}
+                            maxLength={260}
                             onChange={(e) => setNote(e.target.value)}
                             placeholder="Identify the original source that supports your review."
                           />

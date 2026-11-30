@@ -74,6 +74,20 @@ it("does not declare a portal answer historically absent from a mutable property
   });
   expect(classify(row)[0].verdict).toBe("unknown");
 });
+it.each(["REEL/41", "reel-41"])(
+  "keeps a conflicting identifier %s inconclusive",
+  (other) => {
+    const row = record({
+      comments: [
+        comment("first", "Delivery location: REEL-41", early, "requester"),
+        comment("second", "Delivery location: " + other, early, "requester"),
+        question,
+      ],
+    });
+    expect(classify(row)[0].verdict).toBe("unknown");
+    expect(agentValue(row, c, "")).toBeNull();
+  },
+);
 describe("temporal review", () => {
   it("discovers without manual labels and keeps unidentified roles unknown", () =>
     expect(findings(record(), c, [source], {})[0].verdict).toBe("unknown"));

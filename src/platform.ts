@@ -426,7 +426,7 @@ const captureSchema = z.object({
   version: z.number().int().positive(),
   type: id,
   shown: z.boolean(),
-  answer: str.max(400),
+  answer: str.max(400).trim(),
 });
 export function decodeProperty(value: unknown): Capture | null {
   const field = z.object({ key: str, value: z.unknown() });

@@ -695,6 +695,44 @@ it("restores the exact previously approved wording after a second publication", 
   await mutate(b.revision, "rollback");
   expect((await call("portal")).question).toBe(c.question);
 });
+it("retains the approved case and saved draft when only the history window changes", async () => {
+  const { s, w, r } = await approved();
+  const published = await mutate(s.revision, "publish", {
+    ...w,
+    stamp: r.stamp,
+  });
+  const rule = {
+    ...published.draft!,
+    mode: "reuse" as const,
+    question: "Which identifier was recorded?",
+  };
+  const edited = await mutate(published.revision, "draft", { rule });
+  const widened = await mutate(edited.revision, "config", {
+    config: { ...config, days: 90 },
+  });
+  expect(widened.draft).toEqual(rule);
+  expect(widened.drafts).toEqual(edited.drafts);
+  expect(widened.active).toEqual(published.active);
+  expect(
+    (await call<Report>("scan", window())).groups[0].cases[0].verdict,
+  ).toBe("missing");
+  const revised = { ...c, question: "Which address do you use for equipment?" };
+  await mutate(widened.revision, "config", {
+    config: { ...config, concepts: [revised] },
+  });
+  expect(
+    (await call<Report>("scan", window())).groups[0].cases[0].verdict,
+  ).toBe("unknown");
+});
+it("reads whitespace-only submitted values as unanswered in both property formats", () => {
+  const value = { type: "11", version: 1, shown: true, answer: "   " };
+  for (const property of [
+    { roundtrip: value },
+    { fields: [{ key: "roundtrip", value }] },
+  ]) {
+    expect(decodeProperty(property)?.answer).toBe("");
+  }
+});
 it("withdraws a live rule after its policy is removed without returning restricted text", async () => {
   const { s, w, r } = await approved();
   const active = await mutate(s.revision, "publish", { ...w, stamp: r.stamp });

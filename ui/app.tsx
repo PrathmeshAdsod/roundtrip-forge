@@ -26,7 +26,7 @@ function Portal() {
                   version: p.version,
                   type: p.type,
                   shown: p.shown,
-                  answer: p.shown ? v : "",
+                  answer: p.shown ? v.trim() : "",
                 },
               },
             ]

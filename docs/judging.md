@@ -21,6 +21,8 @@
 
 ## Judge walkthrough
 
+**First decision on the prepared Archive project.** Open Evidence and scan for RAA-1. If newer work fills the first page, select **Next request page**. Open the case timeline and compare the required reel policy with the agent’s public question. In Improvement Studio replay the targeted rule, then open Outcomes to see the actual submitted answers and cohort size. A fresh installation can use the independent route below. For the November examples to remain visible during January and February judging, set the prepared desk’s history window to **90 days**. This setting preserves reviews on version 2.4.0.
+
 **Prerequisites.** An organization admin for installation, a JSM project administrator with Confluence page access, an agent with issue access and a separate signed-in portal-only customer. Install into Jira and connect Confluence on the same authorized site. Use the regular customer portal with that customer's own session. Check the Confluence box in the installer. An admin/agent account can perform a single-account smoke test. [Installation and setup](../README.md)
 
 1. **Prepare independently.** Leave the optional loader untouched. Create two local request types, such as _Send a replacement device_ and _Renew a subscription_. Publish a policy saying a receiving site is required for devices and unnecessary for subscriptions **before** creating the requests. As a requester and agent, record a new question before an answer, an answer before the question, a question on a subscription and an ambiguous reply. Complete the tickets. Use your own site names, fields, aliases and values.

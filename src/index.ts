@@ -226,6 +226,9 @@ resolver.define("change", async ({ context, payload }) => {
       if (JSON.stringify(old.config) === JSON.stringify(config))
         return visible(old);
       next.config = config;
+      // Changing the scan window or completion filter does not change the evidence definitions.
+      if (old.config && digest(old.config.concepts) === digest(config.concepts))
+        break;
       next.drafts = [];
       next.reviews = {};
       const c =
