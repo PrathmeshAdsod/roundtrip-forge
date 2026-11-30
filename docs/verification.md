@@ -12,6 +12,8 @@ A signed-in requester opened **Film transfer** in the native JSM portal, entered
 
 The signed installer recognized both owner-administered sites as installed. A signed-out visit to the restricted portal reached its login page. One account exercised the three signed-in views. A portal-only account and a different administrator installing from the unlisted link remain unverified on live Cloud.
 
+During the subsequent private film recording, the manager retrieved the linked archive policy again and saved a draft replay. Published version 1 remained active. The requester submitted a new film transfer, RAA-5, with `Juniper-52 / B`. The Jira panel showed the same punctuation, spacing, capitalization and version. The manager then measured the page containing RAA-2 through RAA-5 and observed four matching markers, four prompts, four answers and zero prompts outside the approved requirement. The original historical case remained available on the next Evidence page.
+
 ## Native Cloud evidence from 30 November
 
 Two restricted service projects and two published Confluence policies were created for this exercise on the owner's personal development site. The requests below contain fictional purchases or repairs. Every row has a real portal submission, native public comment and Jira issue. Each was moved through the native workflow to **Done**. Jira returned a null resolution date for all five, so these histories support completion by status category and cannot support a resolution-time statistic.
