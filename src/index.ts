@@ -2,6 +2,7 @@ import Resolver, { type Request } from "@forge/resolver";
 import { z } from "zod";
 import {
   action,
+  empty,
   configSchema,
   id,
   ruleSchema,
@@ -10,7 +11,7 @@ import {
   type LiveRule,
   type Workspace,
 } from "./model";
-import { evaluate, agentValue } from "./evidence";
+import { evaluate, agentValue, chronology, findings, digest } from "./evidence";
 import {
   agentContext,
   authorize,
@@ -22,6 +23,7 @@ import {
   portalAccess,
   searchIssues,
   sources,
+  SourceError,
 } from "./platform";
 import { checkEdit, commit, loadState, portalState, reserve } from "./store";
 import { seed, samples } from "./sample";
@@ -76,13 +78,20 @@ async function validateConfig(config: Config, d: string) {
 resolver.define("setup", async ({ context }) => {
   const d = await manager(context);
   const state = await loadState(d.id);
-  await readable(state);
+  let recovery = false;
+  try {
+    await readable(state);
+  } catch (e) {
+    if (!(e instanceof SourceError) || ![403, 404].includes(e.status)) throw e;
+    recovery = true;
+  }
   return {
     desk: d.id,
     project: d.projectId,
     name: d.projectName,
     ...(await catalog(d.id)),
-    state: visible(state),
+    recovery,
+    state: recovery ? { ...empty, revision: state.revision } : visible(state),
   };
 });
 resolver.define("pages", async ({ context, payload }) => {
@@ -121,7 +130,7 @@ async function batch(d: Desk, state: Workspace, w: z.infer<typeof windowSpec>) {
   };
   const [docs, page] = await Promise.all([
     sources(config.concepts, from),
-    searchIssues(d.projectId, config.days, w.anchor, w.cursor),
+    searchIssues(d.projectId, config.days, w.cursor),
   ]);
   const rows = [];
   for (const q of page.issues) {
@@ -145,11 +154,52 @@ resolver.define("scan", async ({ context, payload }) => {
   return (await batch(d, await loadState(d.id), windowSpec.parse(payload)))
     .report;
 });
+resolver.define("timeline", async ({ context, payload }) => {
+  const d = await manager(context);
+  const state = await loadState(d.id);
+  const c = state.config?.concepts.find((c) => c.key === payload.concept);
+  if (!c) throw Error("Concept unavailable.");
+  await reserve();
+  const row = await issueSource(
+    id.parse(payload.issueId),
+    d.projectId,
+    d.id,
+    state.config!,
+  );
+  if (!row) throw Error("Request unavailable.");
+  const docs = await sources([c], Date.parse(row.created));
+  const f = findings(row, c, docs[c.page], state.reviews).find(
+    (f) => f.token === payload.token,
+  );
+  if (!f) throw Error("Sources changed. Refresh the evidence list.");
+  return chronology(row, c, f, docs[c.page]);
+});
 resolver.define("change", async ({ context, payload }) => {
   const d = await manager(context);
   const old = await loadState(d.id);
-  await readable(old);
   const { revision, op } = edit.parse(payload);
+  if (payload.kind === "recover") {
+    if (checkEdit(old, revision, op) === "repeat")
+      return { ...empty, revision: old.revision };
+    let inaccessible = false;
+    try {
+      await readable(old);
+    } catch (e) {
+      if (!(e instanceof SourceError) || ![403, 404].includes(e.status))
+        throw e;
+      inaccessible = true;
+    }
+    if (!inaccessible)
+      throw Error("Source access was restored. Reload before making a change.");
+    const reset = await commit(
+      d.id,
+      old,
+      { ...structuredClone(empty), publication: old.publication + 1 },
+      op,
+    );
+    return visible(reset);
+  }
+  await readable(old);
   if (checkEdit(old, revision, op) === "repeat") return visible(old);
   const next = structuredClone(old);
   switch (payload.kind) {
@@ -159,6 +209,7 @@ resolver.define("change", async ({ context, payload }) => {
       if (JSON.stringify(old.config) === JSON.stringify(config))
         return visible(old);
       next.config = config;
+      next.drafts = [];
       next.reviews = {};
       const c =
         config.concepts.find((c) => c.key === old.draft?.concept) ??
@@ -176,6 +227,14 @@ resolver.define("change", async ({ context, payload }) => {
       const c = old.config?.concepts.find((c) => c.key === draft.concept);
       if (!c || draft.exclude.some((t) => !c.types.includes(t)))
         throw Error("Choose a configured concept and request types.");
+      if (JSON.stringify(old.draft) === JSON.stringify(draft))
+        return visible(old);
+      next.drafts = old.draft
+        ? [
+            ...(old.drafts ?? []),
+            { revision: old.revision, rule: old.draft },
+          ].slice(-5)
+        : [];
       next.draft = draft;
       break;
     }
@@ -203,7 +262,15 @@ resolver.define("change", async ({ context, payload }) => {
       }
       const r = old.draft!;
       const c = old.config!.concepts.find((i) => i.key === r.concept)!;
+      if (report.groups.find((g) => g.concept === c.key)?.overlaps)
+        throw Error(
+          "Resolve overlapping matches by excluding a false match or adjusting the concept aliases.",
+        );
       const p = docs[c.page][0];
+      if (c.effectiveFrom && Date.parse(c.effectiveFrom) > Date.now())
+        throw Error(
+          "Wait until the policy is effective before publishing this rule.",
+        );
       if (
         !p.text.includes(c.passage) ||
         !report.groups.find((g) => g.concept === c.key)?.actionable
@@ -223,6 +290,12 @@ resolver.define("change", async ({ context, payload }) => {
         label: c.label,
         definition: c,
       };
+      if (
+        old.active &&
+        digest({ ...old.active, version: live.version, since: live.since }) ===
+          digest(live)
+      )
+        return visible(old);
       next.previous = old.active;
       next.active = live;
       next.publication = live.version;

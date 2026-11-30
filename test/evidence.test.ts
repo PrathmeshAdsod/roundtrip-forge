@@ -7,6 +7,7 @@ import {
 } from "../src/model";
 import {
   candidate,
+  agentValue,
   evaluate,
   fieldAt,
   findings,
@@ -35,6 +36,44 @@ function classify(r: RecordData, topic = c, review = approval) {
     Object.fromEntries(base.map((f) => [f.token, review])),
   );
 }
+it("counts completed historical requests and admits new open requests for follow-up", () => {
+  const ws = state();
+  ws.config!.historyScope = "completed";
+  const rows = [
+    record({ completed: true }),
+    record({ id: "71", completed: false }),
+  ];
+  expect(
+    evaluate(rows, ws, { "42": [source] }, late, "", null, 2).comparisons
+      .targeted.requests,
+  ).toBe(1);
+  const running = { ...ws, active: live };
+  const after = evaluate(rows, running, { "42": [source] }, late, "", null, 2);
+  expect(after.historyRecords).toBe(2);
+  expect(after.measured.requests).toBe(2);
+});
+it("refuses conflicting lines inside a single answer and unbounded field values", () => {
+  const row = record({
+    comments: [
+      comment(
+        "1",
+        "Delivery location: Dock A\nDelivery location: Dock B",
+        early,
+        "requester",
+      ),
+      question,
+    ],
+  });
+  expect(classify(row)[0].verdict).toBe("unknown");
+  expect(agentValue(row, c, "")).toBeNull();
+  expect(agentValue(record(), c, "x".repeat(401))).toBeNull();
+});
+it("does not declare a portal answer historically absent from a mutable property", () => {
+  const row = record({
+    capture: { type: "11", version: 1, shown: true, answer: "Dock A" },
+  });
+  expect(classify(row)[0].verdict).toBe("unknown");
+});
 describe("temporal review", () => {
   it("discovers without manual labels and keeps unidentified roles unknown", () =>
     expect(findings(record(), c, [source], {})[0].verdict).toBe("unknown"));
@@ -263,4 +302,80 @@ it("records held-out paraphrase behavior including misses", () => {
     true,
     false,
   ]);
+});
+it("lets a manager recover the missed vocabulary and dismiss the unrelated UI question", () => {
+  const configured = {
+    ...c,
+    aliases: [
+      ...c.aliases,
+      "which site should receive",
+      "drop-off point",
+      "receiving bay",
+    ],
+  };
+  const misses = heldOut.filter(
+    ([s, expected]) => expected && !candidate(s, c),
+  );
+  expect(misses).toHaveLength(3);
+  expect(misses.every(([s]) => candidate(s, configured))).toBe(true);
+  const report = classify(
+    record({
+      comments: [
+        comment(
+          "12",
+          "Did the delivery address field disappear from my screen?",
+        ),
+      ],
+    }),
+    configured,
+    { ...approval, decision: "exclude" },
+  );
+  expect(report).toEqual([]);
+});
+describe("current-only sources and observations", () => {
+  it("keeps a later-dated policy outside the historical decision", () => {
+    expect(
+      classify(record(), {
+        ...c,
+        effectiveFrom: new Date(late).toISOString(),
+      })[0].verdict,
+    ).toBe("unknown");
+  });
+  it("excludes non-portal properties from observed prompts", () => {
+    expect(
+      validCapture(
+        record({
+          channel: "email",
+          capture: { type: "11", version: 1, shown: true, answer: "Dock" },
+        }),
+        live,
+      ),
+    ).toBe(false);
+  });
+  it("uses a current submitted form answer only on the agent surface", () => {
+    const topic = { ...c, formKey: "dock" };
+    const r = record({
+      formAnswers: [
+        { id: "form-1", key: "dock", value: "East", updated: late },
+      ],
+    });
+    expect(agentValue(r, topic, "")?.value).toBe("East");
+    expect(classify(r, topic)[0].verdict).toBe("unknown");
+    expect(agentValue(r, topic, "West")).toBe(null);
+  });
+  it("detects overlap across two configured concepts", () => {
+    const ws = state();
+    ws.config!.concepts.push({ ...c, key: "second" });
+    expect(
+      evaluate(
+        [record()],
+        ws,
+        { [c.page]: [source] },
+        late,
+        "",
+        null,
+        1,
+      ).groups.map((g) => g.overlaps),
+    ).toEqual([1, 1]);
+  });
 });

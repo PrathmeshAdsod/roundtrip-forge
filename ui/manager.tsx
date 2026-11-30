@@ -5,10 +5,10 @@ import {
   modes,
   type Finding,
   type Mode,
+  type Moment,
   type Report,
   type Rule,
   type Setup,
-  type Workspace,
 } from "../src/model";
 export const modeName: Record<Mode, string> = {
   targeted: "Ask where required",
@@ -37,6 +37,7 @@ export function Manager({ api }: { api: Api }) {
     [note, setNote] = useState(""),
     [typeOk, verifyType] = useState(false),
     [sourceOk, verifySource] = useState(false);
+  const [moments, setMoments] = useState<Moment[]>([]);
   async function run(f: () => Promise<void>) {
     if (busy) return;
     wait(true);
@@ -91,6 +92,7 @@ export function Manager({ api }: { api: Api }) {
     setNote("");
     verifyType(false);
     verifySource(false);
+    setMoments([]);
   }
   const evidenceArgs = report
     ? { stamp: report.stamp, anchor: report.anchor, cursor: report.cursor }
@@ -161,7 +163,31 @@ export function Manager({ api }: { api: Api }) {
           the changed page before publishing another version.
         </div>
       )}
-      {setup && tab === "Setup" && (
+      {setup?.recovery && (
+        <section>
+          <h1>Policy access changed</h1>
+          <p>
+            Restore access to the selected Confluence page and reload. If the
+            source has been removed, you can withdraw the intervention and
+            replace this desk’s setup. This clears its saved rules and reviews.
+          </p>
+          <button disabled={busy} onClick={() => run(start)}>
+            Recheck access
+          </button>{" "}
+          <button
+            disabled={busy}
+            onClick={() =>
+              run(async () => {
+                await change({ kind: "recover" });
+                await start();
+              })
+            }
+          >
+            Withdraw rule and clear setup
+          </button>
+        </section>
+      )}
+      {setup && !setup.recovery && tab === "Setup" && (
         <Settings
           key={state!.revision}
           api={api}
@@ -210,7 +236,8 @@ export function Manager({ api }: { api: Api }) {
               <div className="coverage">
                 <strong>{report.records} in-scope requests</strong> of{" "}
                 {report.seen} inspected on this page · {report.incomplete}{" "}
-                partial histories · {report.internal} internal notes excluded
+                partial histories · {report.historyRecords} eligible for
+                historical replay · {report.internal} internal notes excluded
               </div>
               <div className="evidence-grid">
                 <aside>
@@ -250,10 +277,38 @@ export function Manager({ api }: { api: Api }) {
                       )?.label
                     }
                   </h2>
+                  {group?.suggestion && (
+                    <div className="suggestion">
+                      <h3>{modeName[group.suggestion.mode]}</h3>
+                      <p>{group.suggestion.reason}</p>
+                      <button
+                        onClick={() => {
+                          const topic = state!.config!.concepts.find(
+                            (v) => v.key === group.concept,
+                          )!;
+                          edit({
+                            concept: topic.key,
+                            question: topic.question,
+                            mode: group.suggestion!.mode,
+                            exclude: [],
+                          });
+                          show("Improvement Studio");
+                        }}
+                      >
+                        Explore this intervention
+                      </button>
+                    </div>
+                  )}
                   {!group?.cases.length && (
                     <p>
                       No matching public questions on this page. Review aliases
                       in Setup or inspect another page.
+                    </p>
+                  )}
+                  {!!group?.overlaps && (
+                    <p className="alert">
+                      {group.overlaps} occurrences also match another concept.
+                      Review the matches before publication.
                     </p>
                   )}
                   {group?.cases.map((f) => (
@@ -282,7 +337,11 @@ export function Manager({ api }: { api: Api }) {
                           {date(row.at)} · Comment {row.comment}
                           <blockquote>{row.text}</blockquote>
                         </dd>
-                        <dt>Policy at question time</dt>
+                        <dt>
+                          {row.passageVerified
+                            ? "Policy at question time"
+                            : "Configured passage · historical applicability unverified"}
+                        </dt>
                         <dd>
                           {row.policy
                             ? "Revision " + row.policy
@@ -305,6 +364,14 @@ export function Manager({ api }: { api: Api }) {
                         )}
                       </dl>
                       <div className="actions">
+                        <button
+                          disabled={busy}
+                          onClick={() =>
+                            run(async () => setMoments(await api.timeline(row)))
+                          }
+                        >
+                          Read timeline
+                        </button>
                         <button
                           onClick={() =>
                             run(async () => {
@@ -331,9 +398,20 @@ export function Manager({ api }: { api: Api }) {
                             })
                           }
                         >
-                          Open policy
+                          Open current policy
                         </button>
                       </div>
+                      {!!moments.length && (
+                        <ol className="timeline">
+                          {moments.map((m, i) => (
+                            <li key={i}>
+                              <small>{date(m.at)}</small>
+                              <strong>{m.label}</strong>
+                              <p>{m.text}</p>
+                            </li>
+                          ))}
+                        </ol>
+                      )}
                       <details>
                         <summary>Review interpretation</summary>
                         <label>
@@ -350,8 +428,8 @@ export function Manager({ api }: { api: Api }) {
                             checked={typeOk}
                             onChange={(e) => verifyType(e.target.checked)}
                           />
-                          I verified the request type and agent role at the
-                          time.
+                          I verified the request type, agent role and policy in
+                          force at the time.
                         </label>
                         <label className="check">
                           <input
@@ -417,6 +495,20 @@ export function Manager({ api }: { api: Api }) {
           <div className="studio">
             <div>
               <h2>Draft rule</h2>
+              {!!state.drafts?.length && (
+                <details>
+                  <summary>Earlier drafts</summary>
+                  {state.drafts.map((v) => (
+                    <button
+                      key={v.revision}
+                      disabled={busy}
+                      onClick={() => edit(v.rule)}
+                    >
+                      Use draft {v.revision} · {v.rule.question}
+                    </button>
+                  ))}
+                </details>
+              )}
               <label>
                 Concept
                 <select
@@ -637,6 +729,10 @@ export function Manager({ api }: { api: Api }) {
                   "With an answer": report.measured.answered,
                   "Without an answer": report.measured.missingAnswers,
                   "Reviewed agent questions": report.measured.questions,
+                  "Requests with evidenced missing information":
+                    report.measured.missingRequests +
+                    " / " +
+                    report.measured.requests,
                   "Inconclusive occurrences": report.measured.unknown,
                 }).map(([k, v]) => (
                   <React.Fragment key={k}>
@@ -651,6 +747,14 @@ export function Manager({ api }: { api: Api }) {
                   .map(([k, v]) => k + " " + v)
                   .join(", ") || "No subsequent requests"}
               </p>
+              {report.measured.meanAnswerSeconds !== null && (
+                <p>
+                  Mean time from the first reviewed missing-information question
+                  to the next explicit public answer:{" "}
+                  {Math.round(report.measured.meanAnswerSeconds)} seconds across{" "}
+                  {report.measured.responsePairs} requests.
+                </p>
+              )}
               <small>
                 Measured {date(report.generated)}. Issue properties are
                 editable. Small samples describe observed activity only.

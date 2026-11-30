@@ -71,7 +71,12 @@ function Portal() {
             }}
           />
           <small>
-            Roundtrip · {saving ? "Saving…" : "Included with this request"}
+            Roundtrip ·{" "}
+            {error
+              ? "Save needs attention"
+              : saving
+                ? "Saving…"
+                : "Ready to submit"}
           </small>
         </label>
       )}
@@ -116,7 +121,7 @@ function Agent() {
         <>
           {data.answer && (
             <>
-              <small>Requester-provided answer · Version {data.version}</small>
+              <small>Portal submission property · Version {data.version}</small>
               <blockquote>{data.answer}</blockquote>
             </>
           )}

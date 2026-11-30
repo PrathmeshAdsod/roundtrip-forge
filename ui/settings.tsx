@@ -23,8 +23,24 @@ export function Settings({ setup, api, save, busy }: Props) {
     setup.state.config?.concepts ?? [blank()],
   );
   const [days, window] = useState(setup.state.config?.days ?? 30);
+  const [historyScope, setHistoryScope] = useState<"all" | "completed">(
+    setup.state.config
+      ? (setup.state.config.historyScope ?? "all")
+      : "completed",
+  );
   const [selected, select] = useState(0);
   const c = concepts[selected];
+  const [splitAlias, chooseAlias] = useState("");
+  const sameScope = (a: Concept, b: Concept) =>
+    a.page === b.page &&
+    a.field === b.field &&
+    a.formKey === b.formKey &&
+    a.effectiveFrom === b.effectiveFrom &&
+    a.passage === b.passage &&
+    JSON.stringify([...a.types].sort()) ===
+      JSON.stringify([...b.types].sort()) &&
+    JSON.stringify([...a.required].sort()) ===
+      JSON.stringify([...b.required].sort());
   const [title, search] = useState(""),
     [results, found] = useState<{ id: string; name: string }[]>([]),
     [body, passage] = useState(""),
@@ -40,6 +56,7 @@ export function Settings({ setup, api, save, busy }: Props) {
     found([]);
     search("");
     message("");
+    chooseAlias("");
   }
   async function run(f: () => Promise<void>) {
     wait(true);
@@ -91,15 +108,107 @@ export function Settings({ setup, api, save, busy }: Props) {
               onChange={(e) => window(Number(e.target.value))}
             />
           </label>
+          <details>
+            <summary>Split or merge a group</summary>
+            <label>
+              Move an alias to a new concept
+              <select
+                value={splitAlias}
+                onChange={(e) => chooseAlias(e.target.value)}
+              >
+                <option value="">Select an alias</option>
+                {[...new Set(c.aliases.filter(Boolean))].map((a) => (
+                  <option key={a}>{a}</option>
+                ))}
+              </select>
+            </label>
+            <button
+              disabled={
+                !splitAlias ||
+                !c.aliases.some((a) => a !== splitAlias) ||
+                concepts.length >= 5
+              }
+              onClick={() => {
+                set([
+                  ...concepts.map((v) =>
+                    v === c
+                      ? {
+                          ...v,
+                          aliases: v.aliases.filter((a) => a !== splitAlias),
+                        }
+                      : v,
+                  ),
+                  {
+                    ...c,
+                    key: blank().key,
+                    label: splitAlias,
+                    aliases: [splitAlias],
+                  },
+                ]);
+                move(concepts.length);
+              }}
+            >
+              Split into new concept
+            </button>
+            <p>
+              Groups with the same source and policy scope can be merged. Review
+              the wording and save setup to apply.
+            </p>
+            {concepts
+              .filter((v) => v !== c && sameScope(c, v))
+              .map((v) => (
+                <button
+                  key={v.key}
+                  onClick={() => {
+                    const aliases = [
+                      ...new Set(
+                        [...c.aliases, v.label, ...v.aliases].filter(Boolean),
+                      ),
+                    ];
+                    if (aliases.length > 16) {
+                      message(
+                        "Reduce the merged set to 16 aliases before saving.",
+                      );
+                      return;
+                    }
+                    const merged = concepts
+                      .filter((x) => x !== v)
+                      .map((x) => (x === c ? { ...c, aliases } : x));
+                    set(merged);
+                    move(merged.findIndex((x) => x.key === c.key));
+                  }}
+                >
+                  Merge {v.label || "untitled group"} here
+                </button>
+              ))}
+          </details>
         </aside>
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            void save({ days, concepts });
+            void save({ days, historyScope, concepts });
           }}
         >
           <fieldset disabled={busy || loading}>
             <legend>Question and sources</legend>
+            <label>
+              Requests for historical replay
+              <select
+                value={historyScope}
+                onChange={(e) =>
+                  setHistoryScope(
+                    e.target.value === "completed" ? "completed" : "all",
+                  )
+                }
+              >
+                <option value="completed">Completed requests</option>
+                <option value="all">Open and completed requests</option>
+              </select>
+              <small>
+                After publication, new in-scope requests also enter review and
+                measurement while open.
+              </small>
+            </label>
             <label>
               Concept name
               <input
@@ -144,6 +253,18 @@ export function Settings({ setup, api, save, busy }: Props) {
                 ))}
               </select>
             </label>
+            <label>
+              Native Forms field key (optional)
+              <input
+                maxLength={100}
+                value={c.formKey ?? ""}
+                onChange={(e) => edit({ formKey: e.target.value })}
+              />
+              <small>
+                Reuse a submitted answer in the agent workspace. Historical
+                review requires a dated source.
+              </small>
+            </label>
             <h3>Request types</h3>
             <p>
               Select the types to review, then mark where the policy requires an
@@ -187,6 +308,24 @@ export function Settings({ setup, api, save, busy }: Props) {
               </div>
             ))}
             <h3>Confluence policy</h3>
+            <label>
+              Later effective date, if stated (UTC)
+              <input
+                type="datetime-local"
+                value={c.effectiveFrom?.slice(0, 16) ?? ""}
+                onChange={(e) =>
+                  edit({
+                    effectiveFrom: e.target.value
+                      ? new Date(e.target.value + "Z").toISOString()
+                      : undefined,
+                  })
+                }
+              />
+              <small>
+                Otherwise confirm that the passage was effective from
+                publication when reviewing each case.
+              </small>
+            </label>
             <label>
               Published page title
               <input

@@ -364,7 +364,7 @@ footer {
   .evidence-grid,
   .setup-grid,
   .studio {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .studio > div:first-child,
   aside {
@@ -387,4 +387,22 @@ footer {
   .case > span {
     flex-wrap: wrap;
   }
+}
+.suggestion {
+  padding: 14px 18px;
+  background: #edf5f1;
+  border-radius: 5px;
+  margin: 10px 0;
+}
+.suggestion h3 {
+  margin-top: 0;
+}
+.timeline {
+  padding-inline-start: 1.5rem;
+}
+.timeline li {
+  padding: 0 0 12px 8px;
+}
+.timeline li strong {
+  display: block;
 }

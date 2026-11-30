@@ -1,5 +1,5 @@
 import { kvs } from "@forge/kvs";
-import { seedRequest, seedComment } from "./platform";
+import { seedRequest, seedComment, sampleFields } from "./platform";
 import { type Concept } from "./model";
 export const samples = ["missing", "supplied", "other-type"] as const;
 type Sample = (typeof samples)[number];
@@ -30,7 +30,6 @@ export async function seed(d: string, name: string, c: Concept, kind: Sample) {
     throw Error(
       "Select a suitable required or excluded-by-policy request type in Setup.",
     );
-  await kvs.set(key, { phase: "reserved" }, { keyPolicy: "FAIL_IF_EXISTS" });
   const summary =
     "Roundtrip fictional example · " +
     {
@@ -38,12 +37,14 @@ export async function seed(d: string, name: string, c: Concept, kind: Sample) {
       supplied: "Second supply order",
       "other-type": "Service information",
     }[kind];
-  const req = await seedRequest(
+  const fields = await sampleFields(
     d,
     t,
     summary,
     "Fictional onboarding example for " + c.label + ".",
   );
+  await kvs.set(key, { phase: "reserved" }, { keyPolicy: "FAIL_IF_EXISTS" });
+  const req = await seedRequest(d, t, fields);
   await kvs.set(key, { phase: "created", issue: req.issueKey });
   if (kind === "supplied")
     await seedComment(req.issueId, c.label + ": Lab A17");

@@ -1,7 +1,16 @@
 import { makeInvoke, router, view } from "@forge/bridge";
-import type { Option, Report, Revision, Setup, Workspace } from "../src/model";
+import type {
+  Option,
+  Report,
+  Revision,
+  Setup,
+  Workspace,
+  Finding,
+  Moment,
+} from "../src/model";
 export interface Api {
   setup(): Promise<Setup>;
+  timeline(f: Finding): Promise<Moment[]>;
   pages(title: string): Promise<Option[]>;
   passage(id: string): Promise<Revision>;
   scan(w: { anchor: string; cursor: string }): Promise<Report>;
@@ -25,6 +34,11 @@ export type AgentInfo = {
 };
 export const invoke = makeInvoke<{
   setup: () => Setup;
+  timeline: (p: {
+    issueId: string;
+    concept: string;
+    token: string;
+  }) => Moment[];
   pages: (p: { title: string }) => Option[];
   passage: (p: { id: string }) => Revision;
   scan: (w: { anchor: string; cursor: string }) => Report;
@@ -38,6 +52,12 @@ export const invoke = makeInvoke<{
 }>();
 export const client: Api = {
   setup: () => invoke("setup"),
+  timeline: (f) =>
+    invoke("timeline", {
+      issueId: f.issueId,
+      concept: f.concept,
+      token: f.token,
+    }),
   pages: (title) => invoke("pages", { title }),
   passage: (id) => invoke("passage", { id }),
   seed: (concept, kind) => invoke("seed", { concept, kind }),

@@ -3,7 +3,6 @@ import {
   action,
   modes,
   type Change,
-  type Comment,
   type Concept,
   type Finding,
   type LiveRule,
@@ -16,7 +15,19 @@ import {
 } from "./model";
 
 export const digest = (x: unknown) =>
-  createHash("sha256").update(JSON.stringify(x)).digest("hex");
+  createHash("sha256")
+    .update(
+      JSON.stringify(x, (_key, v) =>
+        v && typeof v === "object" && !Array.isArray(v)
+          ? Object.fromEntries(
+              Object.keys(v)
+                .sort()
+                .map((k) => [k, v[k]]),
+            )
+          : v,
+      ),
+    )
+    .digest("hex");
 const time = (d: string) => Date.parse(d);
 const clean = (s: string) =>
   s
@@ -30,12 +41,13 @@ export function candidate(body: string, c: Concept) {
   return (
     c.aliases.concat(c.label).some((a) => matches(body, a)) &&
     (body.includes("?") ||
-      /\b(please (provide|send|share|confirm|specify)|need (the|your)|kindly (provide|share))\b/i.test(
+      /\b(please (provide|send|share|confirm|specify)|(?:send|give|tell|show) (?:me|us)|need (the|your)|kindly (provide|share))\b/i.test(
         body,
       ))
   );
 }
 function explicitAnswer(body: string, c: Concept) {
+  let answer: string | undefined;
   for (const line of body.split(/\r?\n/)) {
     const at = line.indexOf(":");
     if (
@@ -53,12 +65,13 @@ function explicitAnswer(body: string, c: Concept) {
       )
     )
       return null;
-    return v;
+    if (answer !== undefined && clean(v) !== clean(answer)) return null;
+    answer = v;
   }
-  return undefined;
+  return answer;
 }
 export function agentValue(record: RecordData, c: Concept, current: string) {
-  if (!record.complete) return null;
+  if (!record.complete || current.length > 400) return null;
   const facts = record.comments
     .filter((n) => n.public && n.actor && n.actor === record.reporter)
     .map((n) => ({ n, value: explicitAnswer(n.body, c) }))
@@ -76,12 +89,24 @@ export function agentValue(record: RecordData, c: Concept, current: string) {
     ? explicitAnswer(c.label + ": " + current, c)
     : undefined;
   if (mapped === null) return null;
+  const forms = (record.formAnswers ?? []).filter(
+    (f) => c.formKey && f.key === c.formKey,
+  );
+  if (forms.some((f) => !explicitAnswer(c.label + ": " + f.value, c)))
+    return null;
   const answers = new Set([
     ...(mapped ? [clean(mapped)] : []),
+    ...forms.map((f) => clean(f.value)),
     ...facts.map((f) => clean(f.value!)),
   ]);
   if (answers.size !== 1) return null;
   const last = facts.at(-1);
+  if (!current && forms.length)
+    return {
+      name: c.label,
+      id: "Submitted form " + forms[0].id,
+      value: forms[0].value,
+    };
   return current
     ? { name: c.label, id: c.field, value: current }
     : {
@@ -122,21 +147,23 @@ export function findings(
 ): Finding[] {
   if (!c.types.includes(record.type)) return [];
   const out: Finding[] = [];
+  const recordHash = digest([record, c]);
+  const policyHashes = new Map(policies.map((p) => [p.version, digest(p)]));
   for (const q of record.comments.filter((v) => v.public)) {
-    const token = digest([
-      record.id,
-      q,
-      record.type,
-      c,
-      record.updated,
-      record.changes,
-      record.comments,
-      policies.map((p) => [p.version, p.at, p.text]),
-    ]);
-    const review = reviews[token];
-    if (review?.decision === "exclude" || (!candidate(q.body, c) && !review))
-      continue;
+    if (!candidate(q.body, c)) continue;
     const current = policies.find((p) => time(p.at) <= time(q.at));
+    const token = digest([
+      recordHash,
+      q.id,
+      current && policyHashes.get(current.version),
+      policies[0]?.version,
+    ]);
+    const passageVerified = Boolean(
+      current?.text.includes(c.passage) &&
+      (!c.effectiveFrom || time(q.at) >= time(c.effectiveFrom)),
+    );
+    const review = reviews[token];
+    if (review?.decision === "exclude") continue;
     const item: Finding = {
       issue: record.key,
       issueId: record.id,
@@ -152,6 +179,7 @@ export function findings(
       sourceAt: "",
       actor: review ? "Manager-reviewed agent role" : "Unverified author role",
       policy: current?.version ?? null,
+      passageVerified,
       reviewed: !!review,
     };
     const unknown = (why: string) => {
@@ -166,7 +194,7 @@ export function findings(
       unknown("Comment revision or source coverage is incomplete.");
       continue;
     }
-    if (!current || !current.text.includes(c.passage)) {
+    if (!current || !passageVerified) {
       unknown(
         "The approved passage cannot be established at question time. Current policy is available for reference.",
       );
@@ -234,7 +262,13 @@ export function findings(
       });
       continue;
     }
-    if (!review.sourcesChecked || (c.field && !field)) {
+    if (record.channel === "portal" && record.capture?.answer) {
+      unknown(
+        "The portal property has an answer now. Its original value at question time cannot be verified.",
+      );
+      continue;
+    }
+    if (!review.sourcesChecked || (c.field && !field) || c.formKey) {
       unknown(
         "An original intake source is missing or its prior value cannot be reconstructed.",
       );
@@ -249,6 +283,50 @@ export function findings(
     });
   }
   return out;
+}
+export function chronology(
+  record: RecordData,
+  c: Concept,
+  f: Finding,
+  policies: Revision[],
+) {
+  const rows = [
+    {
+      at: record.created,
+      label: "Request created",
+      text: record.key + " · " + record.channel,
+    },
+  ];
+  const p = policies.find((v) => v.version === f.policy);
+  if (p)
+    rows.push({
+      at: p.at,
+      label: "Policy revision " + p.version,
+      text: p.text.includes(c.passage)
+        ? c.passage
+        : "The configured passage does not occur in this revision.",
+    });
+  for (const n of record.comments.filter((n) => n.public)) {
+    if (n.id !== f.comment && explicitAnswer(n.body, c) === undefined) continue;
+    const edited =
+      !Number.isFinite(time(n.updated)) || time(n.updated) !== time(n.at);
+    rows.push({
+      at: edited ? n.updated || n.at : n.at,
+      label:
+        (n.id === f.comment ? "Question" : "Answer statement") +
+        " · comment " +
+        n.id +
+        (edited ? " · current wording, original unverified" : ""),
+      text: n.body,
+    });
+  }
+  for (const h of record.changes.filter((h) => h.field === c.field))
+    rows.push({
+      at: h.at,
+      label: "Mapped field · change " + h.id,
+      text: (h.before ?? "Empty") + " → " + (h.after ?? "Empty"),
+    });
+  return rows.sort((a, b) => time(a.at) - time(b.at));
 }
 export function replay(
   records: RecordData[],
@@ -304,12 +382,67 @@ export function evaluate(
   if (!state.config || !state.draft)
     throw Error("Configure a concept and draft first.");
   const { draft, config } = state;
+  const history =
+    config.historyScope === "completed"
+      ? records.filter(
+          (r) =>
+            r.completed ||
+            (state.active &&
+              state.active.types.includes(r.type) &&
+              time(r.created) >= time(state.active.since)),
+        )
+      : records;
   const groups = config.concepts
     .map((c) => {
-      const cases = records.flatMap((r) =>
+      const cases = history.flatMap((r) =>
         findings(r, c, policies[c.page] ?? [], state.reviews),
       );
+      const options = modes
+        .filter((m) => m !== "everyone")
+        .map((mode) => ({
+          mode,
+          result: replay(history, cases, c, {
+            concept: c.key,
+            question: c.question,
+            exclude: [],
+            mode,
+          }),
+        }));
+      // Give direct coverage of the observed problem priority, then prefer fewer
+      // extra requester prompts. Suppression only addresses irrelevant prompts.
+      const scored = options.map(({ mode, result }) => ({
+        mode,
+        result,
+        direct:
+          mode === "targeted"
+            ? result.missing
+            : mode === "reuse"
+              ? result.available
+              : result.irrelevant,
+      }));
+      const best = scored.sort(
+        (a, b) => b.direct - a.direct || a.result.burden - b.result.burden,
+      )[0];
+      const reason =
+        best.mode === "reuse"
+          ? "An answer was already available"
+          : best.mode === "targeted"
+            ? "A required answer was missing"
+            : "The question was irrelevant under policy";
       return {
+        overlaps: 0,
+        suggestion: best.direct
+          ? {
+              mode: best.mode,
+              reason:
+                reason +
+                " in " +
+                best.direct +
+                " of " +
+                cases.length +
+                " observed question occurrences.",
+            }
+          : null,
         concept: c.key,
         cases,
         requests: new Set(cases.map((i) => i.issueId)).size,
@@ -324,10 +457,19 @@ export function evaluate(
         b.occurrences - a.occurrences ||
         a.concept.localeCompare(b.concept),
     );
+  const membership = new Map<string, number>();
+  const occurrence = (f: Finding) => f.issueId + "/" + f.comment;
+  for (const g of groups)
+    for (const f of g.cases)
+      membership.set(occurrence(f), (membership.get(occurrence(f)) ?? 0) + 1);
+  for (const g of groups)
+    g.overlaps = g.cases.filter(
+      (f) => membership.get(occurrence(f))! > 1,
+    ).length;
   const c = config.concepts.find((i) => i.key === draft.concept)!;
   const cases = groups.find((g) => g.concept === c.key)!.cases;
   const comparisons = Object.fromEntries(
-    modes.map((mode) => [mode, replay(records, cases, c, { ...draft, mode })]),
+    modes.map((mode) => [mode, replay(history, cases, c, { ...draft, mode })]),
   ) as Report["comparisons"];
   const active = state.active;
   const after = records.filter(
@@ -350,7 +492,34 @@ export function evaluate(
   const subsequent = observed.filter((f) =>
     after.some((r) => r.id === f.issueId),
   );
+  const responseIntervals: number[] = [];
+  for (const r of after) {
+    const q = subsequent
+      .filter((f) => f.issueId === r.id && f.verdict === "missing")
+      .sort((a, b) => time(a.at) - time(b.at))[0];
+    if (!q || !active) continue;
+    const answer = r.comments
+      .filter(
+        (n) =>
+          n.public &&
+          n.actor === r.reporter &&
+          n.actor &&
+          time(n.updated) === time(n.at) &&
+          time(n.at) > time(q.at) &&
+          explicitAnswer(n.body, active.definition),
+      )
+      .sort((a, b) => time(a.at) - time(b.at))[0];
+    if (answer) responseIntervals.push(time(answer.at) - time(q.at));
+  }
   const measured = {
+    missingRequests: new Set(
+      subsequent.filter((f) => f.verdict === "missing").map((f) => f.issueId),
+    ).size,
+    responsePairs: responseIntervals.length,
+    meanAnswerSeconds: responseIntervals.length
+      ? responseIntervals.reduce((a, b) => a + b, 0) /
+        (1000 * responseIntervals.length)
+      : null,
     requests: after.length,
     marked: marked.length,
     prompts: marked.filter((r) => r.capture!.shown).length,
@@ -369,7 +538,7 @@ export function evaluate(
   };
   for (const r of after)
     measured.channels[r.channel] = (measured.channels[r.channel] ?? 0) + 1;
-  const before = records.filter(
+  const before = history.filter(
     (r) =>
       active &&
       active.types.includes(r.type) &&
@@ -394,6 +563,7 @@ export function evaluate(
     !!active && policies[active.page]?.[0]?.version !== active.policyVersion;
   return {
     groups,
+    historyRecords: history.length,
     records: records.length,
     seen,
     incomplete: records.filter((r) => !r.complete).length,
@@ -415,13 +585,14 @@ export function evaluate(
       policies,
       anchor,
       cursor,
-      next,
+      Boolean(next),
       seen,
     ]),
   };
 }
 export function validCapture(r: RecordData, rule: LiveRule) {
   return (
+    r.channel === "portal" &&
     !!r.capture &&
     r.capture.version === rule.version &&
     r.capture.type === r.type &&

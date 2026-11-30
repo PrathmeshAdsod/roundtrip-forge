@@ -8,6 +8,8 @@ export const conceptSchema = z
   .object({
     key: z.string().regex(/^[a-z][a-z0-9-]{0,39}$/),
     label: short,
+    formKey: z.string().trim().max(100).optional(),
+    effectiveFrom: z.iso.datetime().optional(),
     aliases: z.array(short).min(1).max(16),
     field: z
       .string()
@@ -27,6 +29,7 @@ export type Concept = z.infer<typeof conceptSchema>;
 export const configSchema = z
   .object({
     days: z.number().int().min(1).max(90),
+    historyScope: z.enum(["completed", "all"]).optional(),
     concepts: z.array(conceptSchema).min(1).max(5),
   })
   .refine(
@@ -90,6 +93,8 @@ export interface Capture {
   answer: string;
 }
 export interface RecordData {
+  completed?: boolean;
+  formAnswers?: { id: string; key: string; value: string; updated: string }[];
   id: string;
   key: string;
   type: string;
@@ -105,6 +110,11 @@ export interface RecordData {
   currentValue?: string;
 }
 export type Verdict = "missing" | "available" | "irrelevant" | "unknown";
+export interface Moment {
+  at: string;
+  label: string;
+  text: string;
+}
 export const reviewSchema = z.object({
   concept: z.string().max(40),
   decision: z.enum(["agent", "clarification", "exclude"]),
@@ -128,9 +138,12 @@ export interface Finding {
   sourceAt: string;
   actor: string;
   policy: number | null;
+  passageVerified: boolean;
   reviewed: boolean;
 }
 export interface Group {
+  overlaps: number;
+  suggestion: { mode: Mode; reason: string } | null;
   concept: string;
   cases: Finding[];
   occurrences: number;
@@ -148,6 +161,7 @@ export interface Replay {
   unknown: number;
 }
 export interface Report {
+  historyRecords: number;
   groups: Group[];
   records: number;
   seen: number;
@@ -160,6 +174,9 @@ export interface Report {
   generated: string;
   comparisons: Record<Mode, Replay>;
   measured: {
+    missingRequests: number;
+    responsePairs: number;
+    meanAnswerSeconds: number | null;
     requests: number;
     marked: number;
     prompts: number;
@@ -184,6 +201,7 @@ export interface Workspace {
   revision: number;
   config: Config | null;
   draft: Rule | null;
+  drafts: { revision: number; rule: Rule }[];
   reviews: Record<string, Review>;
   active: LiveRule | null;
   previous: LiveRule | null;
@@ -195,6 +213,7 @@ export const empty: Workspace = {
   revision: 0,
   config: null,
   draft: null,
+  drafts: [],
   active: null,
   previous: null,
   reviews: {},
@@ -207,6 +226,7 @@ export interface Option {
   name: string;
 }
 export interface Setup {
+  recovery?: boolean;
   desk: string;
   project: string;
   name: string;

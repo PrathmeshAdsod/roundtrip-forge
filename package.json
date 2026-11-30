@@ -6,8 +6,10 @@
     "build": "vite build",
     "typecheck": "tsc --noEmit",
     "test": "vitest run --root .",
-    "check": "npm run typecheck && npm test && npm run build",
-    "format": "prettier --write src ui test scripts docs README.md manifest.yml"
+    "check": "npm run lint && npm run typecheck && npm test && npm run build",
+    "format": "prettier --write src ui test scripts docs README.md manifest.yml",
+    "lint": "oxlint --deny-warnings src ui test scripts",
+    "cost": "node scripts/cost.mjs"
   },
   "dependencies": {
     "@forge/api": "8.5.1",
@@ -23,6 +25,7 @@
     "@types/node": "26.6.11",
     "@types/react": "18.3.32",
     "@types/react-dom": "18.3.7",
+    "oxlint": "1.95.0",
     "prettier": "3.10.1",
     "tsx": "4.23.15",
     "typescript": "7.0.2",

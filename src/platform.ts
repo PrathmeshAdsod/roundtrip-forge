@@ -16,12 +16,15 @@ export class SourceError extends Error {
   constructor(
     public status: number,
     service: string,
+    retryAfter?: string | null,
   ) {
     super(
       service +
         " returned " +
         status +
-        ". Check product connection, current access, or retry later.",
+        (status === 429 && retryAfter
+          ? ". Retry after " + retryAfter + " (server Retry-After)."
+          : ". Check product connection, current access, or retry later."),
     );
   }
 }
@@ -31,10 +34,10 @@ async function read(
   body?: object,
 ) {
   const user = api.asUser();
-  const response =
+  const request = () =>
     product === "wiki"
-      ? await user.requestConfluence(path)
-      : await user.requestJira(
+      ? user.requestConfluence(path)
+      : user.requestJira(
           path,
           body
             ? {
@@ -44,10 +47,26 @@ async function read(
               }
             : undefined,
         );
+  let response = await request();
+  const safeRead = !body || path.value === "/rest/api/3/search/jql";
+  if (safeRead && [429, 503].includes(response.status)) {
+    const header = response.headers?.get("retry-after");
+    const seconds = header && /^\d+$/.test(header) ? Number(header) : undefined;
+    const delay = !header
+      ? 250
+      : seconds !== undefined
+        ? seconds * 1000
+        : Date.parse(header) - Date.now();
+    if (Number.isFinite(delay) && delay <= 1000) {
+      await new Promise((resolve) => setTimeout(resolve, Math.max(100, delay)));
+      response = await request();
+    }
+  }
   if (!response.ok)
     throw new SourceError(
       response.status,
       product === "wiki" ? "Confluence" : "Jira",
+      response.headers?.get("retry-after"),
     );
   return response.json() as Promise<unknown>;
 }
@@ -137,11 +156,38 @@ export async function portalAccess(d: string, t: string) {
   if (result.id !== t || result.serviceDeskId !== d)
     throw Error("Request type unavailable.");
 }
-export async function seedRequest(
+export async function sampleFields(
   d: string,
   type: string,
   summary: string,
   description: string,
+) {
+  const { requestTypeFields: fields } = await jira(
+    z.object({
+      requestTypeFields: z.array(
+        z.object({ fieldId: str, required: z.boolean() }),
+      ),
+    }),
+    route`/rest/servicedeskapi/servicedesk/${d}/requesttype/${type}/field`,
+  );
+  if (
+    !fields.some((f) => f.fieldId === "summary") ||
+    fields.some(
+      (f) => f.required && !["summary", "description"].includes(f.fieldId),
+    )
+  ) {
+    throw Error(
+      "This form needs custom input. Create the example through the native portal.",
+    );
+  }
+  return fields.some((f) => f.fieldId === "description")
+    ? { summary, description }
+    : { summary };
+}
+export async function seedRequest(
+  d: string,
+  type: string,
+  requestFieldValues: { summary: string; description?: string },
 ) {
   return jira(
     z.object({ issueId: ref, issueKey: str }),
@@ -149,7 +195,7 @@ export async function seedRequest(
     {
       serviceDeskId: d,
       requestTypeId: type,
-      requestFieldValues: { summary, description },
+      requestFieldValues,
     },
   );
 }
@@ -337,7 +383,9 @@ export async function issueSource(
   config: Config,
 ): Promise<RecordData | null> {
   const fieldIds = config.concepts.map((c) => c.field).filter(Boolean);
-  const fields = ["project", "created", "updated", ...fieldIds].join(",");
+  const fields = ["project", "created", "updated", "status", ...fieldIds].join(
+    ",",
+  );
   const issue = await jira(
     issueSchema,
     route`/rest/api/3/issue/${issueId}?fields=${fields}`,
@@ -357,7 +405,10 @@ export async function issueSource(
     !config.concepts.some((c) => c.types.includes(req.requestTypeId))
   )
     return null;
-  const [jsm, jc, h, property, channel] = await Promise.all([
+  const formKeys = new Set(
+    config.concepts.flatMap((c) => (c.formKey ? [c.formKey] : [])),
+  );
+  const [jsm, jc, h, property, channel, forms] = await Promise.all([
     jira(
       list(jsmComment),
       route`/rest/servicedeskapi/request/${issueId}/comment?limit=50`,
@@ -372,6 +423,7 @@ export async function issueSource(
     ),
     capture(issueId),
     readChannel(issueId),
+    currentForms(issueId, formKeys),
   ]);
   const changes: Change[] = h.values.flatMap((v) =>
     v.items
@@ -406,6 +458,7 @@ export async function issueSource(
     };
   });
   const coverage =
+    forms.complete &&
     jsm.isLastPage &&
     h.isLast &&
     jc.total === jc.comments.length &&
@@ -420,6 +473,10 @@ export async function issueSource(
     );
   return {
     id: issue.id,
+    completed:
+      z
+        .object({ statusCategory: z.object({ key: str }) })
+        .safeParse(issue.fields.status).data?.statusCategory.key === "done",
     key: issue.key,
     type: req.requestTypeId,
     created: req.createdDate.jira,
@@ -427,12 +484,50 @@ export async function issueSource(
     reporter: req.reporter?.accountId ?? "",
     comments,
     changes,
+    formAnswers: forms.answers,
     complete: coverage,
     typeChanged: h.values.some((v) =>
       v.items.some((i) => /request type/i.test(i.field)),
     ),
     capture: property,
     channel,
+  };
+}
+async function currentForms(issueId: string, keys: Set<string>) {
+  const answers: NonNullable<RecordData["formAnswers"]> = [];
+  if (!keys.size) return { answers, complete: true };
+  const index = await jira(
+    z.array(
+      z.object({
+        id: str,
+        internal: z.boolean(),
+        submitted: z.boolean(),
+        updated: str,
+      }),
+    ),
+    route`/forms/issue/${issueId}/form`,
+  );
+  const submitted = index.filter((f) => !f.internal && f.submitted);
+  const pages = await Promise.all(
+    submitted.slice(0, 3).map(async (f) => {
+      const rows = await jira(
+        z.array(z.object({ fieldKey: str.nullish(), answer: str.nullish() })),
+        route`/forms/issue/${issueId}/form/${f.id}/format/answers`,
+      );
+      return rows
+        .filter((v) => v.fieldKey && keys.has(v.fieldKey) && v.answer)
+        .map((v) => ({
+          id: f.id,
+          key: v.fieldKey!,
+          value: v.answer!,
+          updated: f.updated,
+        }));
+    }),
+  );
+  const all = pages.flat();
+  return {
+    answers: all.filter((a) => a.value.length <= 400),
+    complete: submitted.length <= 3 && all.every((a) => a.value.length <= 400),
   };
 }
 async function readChannel(issueId: string) {
@@ -463,17 +558,20 @@ export async function agentContext(
     request,
     route`/rest/servicedeskapi/request/${issueId}`,
   );
-  const result = await capture(issueId);
+  const [property, channel] = await Promise.all([
+    capture(issueId),
+    readChannel(issueId),
+  ]);
+  const result = channel.toLowerCase() === "portal" ? property : null;
   const value =
     active?.field && typeof q.fields[active.field] === "string"
-      ? String(q.fields[active.field]).slice(0, 400)
+      ? String(q.fields[active.field])
       : "";
   return { result, type: req.requestTypeId, desk: req.serviceDeskId, value };
 }
 export async function searchIssues(
   project: string,
   days: number,
-  anchor: string,
   cursor: string,
 ) {
   // UTC cutoffs are applied exactly to each record below. JQL uses a slightly wider
