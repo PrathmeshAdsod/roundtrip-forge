@@ -18,6 +18,7 @@ import {
   catalog,
   discoverDesk,
   findPages,
+  linkedPolicies,
   issueSource,
   policy,
   portalAccess,
@@ -40,6 +41,12 @@ const signature = z.string().regex(/^[a-f0-9]{64}$/);
 function surface(ctx: Request["context"], key: string) {
   if (ctx.moduleKey !== key || !ctx.accountId)
     throw Error("This action is unavailable in this view.");
+}
+function linkedLookupEnabled(ctx: Request["context"]) {
+  const sites = (process.env.ROUNDTRIP_GRAPH_SITES ?? "").split(",");
+  return Boolean(
+    ctx.cloudId && sites.some((site) => site.trim() === ctx.cloudId),
+  );
 }
 async function manager(ctx: Request["context"]) {
   surface(ctx, "roundtrip-manager");
@@ -91,6 +98,7 @@ resolver.define("setup", async ({ context }) => {
     name: d.projectName,
     ...(await catalog(d.id)),
     recovery,
+    linkedPolicyLookup: linkedLookupEnabled(context),
     state: recovery ? { ...empty, revision: state.revision } : visible(state),
   };
 });
@@ -102,6 +110,15 @@ resolver.define("passage", async ({ context, payload }) => {
   await manager(context);
   const p = await policy(id.parse(payload.id));
   return { ...p, text: p.text.slice(0, 12000) };
+});
+resolver.define("linkedPolicies", async ({ context, payload }) => {
+  await manager(context);
+  if (!linkedLookupEnabled(context))
+    throw Error("Linked policy lookup is disabled for this site.");
+  const page = id.parse(payload.id);
+  await policy(page);
+  await reserve();
+  return linkedPolicies(String(context.cloudId), page);
 });
 resolver.define("seed", async ({ context, payload }) => {
   const d = await manager(context);
@@ -359,17 +376,31 @@ resolver.define("agent", async ({ context }) => {
   const r = s.active;
   const result = info.result;
   let field = null;
+  let policyUnavailable = false;
   if (r && action(r, info.type) === "show") {
-    const row = await issueSource(issue, project, d.id, {
-      days: 1,
-      concepts: [r.definition],
-    });
-    if (row) field = agentValue(row, r.definition, info.value);
+    try {
+      const current = await policy(r.page);
+      policyUnavailable =
+        current.version !== r.policyVersion ||
+        !current.text.includes(r.definition.passage);
+    } catch (e) {
+      if (!(e instanceof SourceError) || ![403, 404].includes(e.status))
+        throw e;
+      policyUnavailable = true;
+    }
+    if (!policyUnavailable) {
+      const row = await issueSource(issue, project, d.id, {
+        days: 1,
+        concepts: [r.definition],
+      });
+      if (row) field = agentValue(row, r.definition, info.value);
+    }
   }
   return {
     answer: result?.type === info.type && result.shown ? result.answer : "",
     version: result?.type === info.type ? result.version : null,
     field,
+    policyUnavailable,
   };
 });
 export const handler = resolver.getDefinitions();

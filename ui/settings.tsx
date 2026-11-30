@@ -364,6 +364,25 @@ export function Settings({ setup, api, save, busy }: Props) {
                 {v.name}
               </button>
             ))}
+            {setup.linkedPolicyLookup && c.page && (
+              <button
+                type="button"
+                onClick={() =>
+                  run(async () => {
+                    found([]);
+                    const pages = await api.linkedPolicies(c.page);
+                    found(pages);
+                    message(
+                      pages.length
+                        ? "Select a linked policy to review its published passage."
+                        : "No linked pages were returned for this policy.",
+                    );
+                  })
+                }
+              >
+                Find policies linked from this page
+              </button>
+            )}
             {c.page && (
               <p>
                 Selected page {c.page}{" "}

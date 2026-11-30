@@ -226,6 +226,7 @@ export interface Option {
   name: string;
 }
 export interface Setup {
+  linkedPolicyLookup?: boolean;
   recovery?: boolean;
   desk: string;
   project: string;

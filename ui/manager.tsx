@@ -234,8 +234,10 @@ export function Manager({ api }: { api: Api }) {
           {report && (
             <>
               <div className="coverage">
-                <strong>{report.records} in-scope requests</strong> of{" "}
-                {report.seen} inspected on this page · {report.incomplete}{" "}
+                <strong>
+                  {countLabel(report.records, "in-scope request")}
+                </strong>{" "}
+                of {report.seen} inspected on this page · {report.incomplete}{" "}
                 partial histories · {report.historyRecords} eligible for
                 historical replay · {report.internal} internal notes excluded
               </div>
@@ -259,8 +261,9 @@ export function Manager({ api }: { api: Api }) {
                         }
                       </strong>
                       <small>
-                        {g.requests} requests · {g.occurrences} questions ·{" "}
-                        {g.actionable} actionable
+                        {countLabel(g.requests, "request")} ·{" "}
+                        {countLabel(g.occurrences, "question")} · {g.actionable}{" "}
+                        actionable
                       </small>
                     </button>
                   ))}
@@ -594,9 +597,16 @@ export function Manager({ api }: { api: Api }) {
               JSON.stringify(draft) === JSON.stringify(state.draft) ? (
                 <>
                   <p>
-                    {report.comparisons[draft.mode].requests} requests ·{" "}
-                    {report.comparisons[draft.mode].occurrences} candidate
-                    question occurrences on this page.
+                    {countLabel(
+                      report.comparisons[draft.mode].requests,
+                      "request",
+                    )}{" "}
+                    ·{" "}
+                    {countLabel(
+                      report.comparisons[draft.mode].occurrences,
+                      "candidate question occurrence",
+                    )}{" "}
+                    on this page.
                   </p>
                   <div className="table-wrap">
                     <table>
@@ -707,10 +717,17 @@ export function Manager({ api }: { api: Api }) {
                 <>
                   <h2>Historical baseline</h2>
                   <p>
-                    {report.baseline.requests} requests ·{" "}
-                    {report.baseline.questions} reviewed occurrences ·{" "}
-                    {report.baseline.missing} missing-information cases ·{" "}
-                    {report.baseline.unknown} inconclusive.{" "}
+                    {countLabel(report.baseline.requests, "request")} ·{" "}
+                    {countLabel(
+                      report.baseline.questions,
+                      "reviewed occurrence",
+                    )}{" "}
+                    ·{" "}
+                    {countLabel(
+                      report.baseline.missing,
+                      "missing-information case",
+                    )}{" "}
+                    · {report.baseline.unknown} inconclusive.{" "}
                     {date(report.baseline.from)} to{" "}
                     {date(report.baseline.until)} on this page.
                   </p>
@@ -719,8 +736,15 @@ export function Manager({ api }: { api: Api }) {
               <h2>Requests since publication</h2>
               <p>
                 {report.measured.requests} in scope on this page.{" "}
-                {report.measured.marked} have a matching submission marker.{" "}
-                {report.measured.irrelevantPrompts} recorded prompts were
+                {countLabel(
+                  report.measured.marked,
+                  "matching submission marker",
+                )}
+                .{" "}
+                {countLabel(
+                  report.measured.irrelevantPrompts,
+                  "recorded prompt",
+                )}{" "}
                 outside the approved policy requirement.
               </p>
               <dl className="metrics">
@@ -794,6 +818,9 @@ export function Manager({ api }: { api: Api }) {
   );
 }
 import { action, type Concept } from "../src/model";
+function countLabel(n: number, singular: string) {
+  return n + " " + singular + (n === 1 ? "" : "s");
+}
 function preview(rule: Rule, c: Concept, t: string) {
   const a = action({ ...rule, types: c.types, required: c.required }, t);
   return a === "ask"

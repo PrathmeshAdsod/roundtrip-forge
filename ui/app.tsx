@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { view } from "@forge/bridge";
-import { client, invoke, type Prompt } from "./client";
+import { events, view } from "@forge/bridge";
+import { client, invoke, type AgentInfo, type Prompt } from "./client";
 import { Manager } from "./manager";
 import "./styles.css";
 function Portal() {
@@ -92,28 +92,56 @@ function Portal() {
   );
 }
 function Agent() {
-  const [data, set] = useState<{
-      answer: string;
-      version: number | null;
-      field: { name: string; id: string; value: string } | null;
-    } | null>(null),
+  const [data, set] = useState<AgentInfo | null>(null),
+    [revision, refresh] = useState(0),
     [error, fail] = useState("");
-  async function load() {
-    fail("");
-    try {
-      set(await invoke("agent"));
-    } catch (e) {
-      fail(String(e));
-    }
-  }
   useEffect(() => {
-    void load();
+    let active = true;
+    fail("");
+    set(null);
+    invoke("agent")
+      .then((value) => {
+        if (active) set(value);
+      })
+      .catch((e) => {
+        if (active) fail(String(e));
+      });
+    return () => {
+      active = false;
+    };
+  }, [revision]);
+  useEffect(() => {
+    let active = true;
+    let timer: ReturnType<typeof setTimeout>;
+    let unsubscribe: (() => void) | undefined;
+    view
+      .getContext()
+      .then(async (ctx) => {
+        if (!active) return;
+        const sub = await events.on("JIRA_ISSUE_CHANGED", (event) => {
+          if (
+            !active ||
+            String(event?.issueId) !== String(ctx.extension.issue?.id)
+          )
+            return;
+          clearTimeout(timer);
+          timer = setTimeout(() => refresh((n) => n + 1), 500);
+        });
+        if (active) unsubscribe = () => sub.unsubscribe();
+        else sub.unsubscribe();
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+      clearTimeout(timer);
+      unsubscribe?.();
+    };
   }, []);
   return (
     <div className="panel">
       {error ? (
         <div role="alert">
-          {error} <button onClick={load}>Retry</button>
+          {error} <button onClick={() => refresh((n) => n + 1)}>Retry</button>
         </div>
       ) : !data ? (
         <p role="status">Loading request context…</p>
@@ -132,7 +160,13 @@ function Agent() {
               <small>Verified source · {data.field.id}</small>
             </>
           )}
-          {!data.answer && !data.field && (
+          {data.policyUnavailable && (
+            <p>
+              Reuse is paused. Ask the service manager to review the approved
+              policy or its access.
+            </p>
+          )}
+          {!data.answer && !data.field && !data.policyUnavailable && (
             <p>
               {data.version
                 ? "No answer was recorded with the version " +
@@ -141,6 +175,7 @@ function Agent() {
                 : "No Roundtrip context is available for this request."}
             </p>
           )}
+          <button onClick={() => refresh((n) => n + 1)}>Refresh context</button>
         </>
       )}
     </div>

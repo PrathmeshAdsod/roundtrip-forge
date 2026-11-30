@@ -33,6 +33,7 @@ permissions:
     - read:servicedesk-request
     - write:servicedesk-request
     - read:page:confluence
+    - read:graph:page:confluence
     - storage:app
 app:
   storage:
@@ -52,3 +53,4 @@ app:
       required: true
     confluence:
       required: false
+  id: ari:cloud:ecosystem::app/802589fb-304a-48fb-8818-d05ae19e4405

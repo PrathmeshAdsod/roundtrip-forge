@@ -9,6 +9,9 @@ const sim = vi.hoisted(() => ({
   admin: true,
   agent: true,
   canRead: true,
+  policyVersion: 1,
+  question: "What is the delivery address?",
+  graph: vi.fn(),
   canPortal: true,
   edit: false,
   provider: 200,
@@ -180,11 +183,17 @@ async function http(route: { value: string }, options?: { body?: string }) {
   if (p.includes("/wiki/"))
     return ok(
       {
-        id: c.page,
-        title: source.title,
+        id: p.endsWith("/72") ? "72" : c.page,
+        title: p.endsWith("/72") ? "Archive intake" : source.title,
         status: "current",
-        version: { number: 1, createdAt: source.at },
-        body: { storage: { value: "<p>" + source.text + "</p>" } },
+        version: { number: sim.policyVersion, createdAt: source.at },
+        body: {
+          storage: {
+            value: p.endsWith("/72")
+              ? "<p>Film transfers require a reel identifier.</p>"
+              : "<p>" + source.text + "</p>",
+          },
+        },
       },
       sim.canRead ? 200 : 403,
     );
@@ -237,7 +246,7 @@ async function http(route: { value: string }, options?: { body?: string }) {
           id: "1",
           public: true,
           author: { accountId: "agent" },
-          body: "What is the delivery address?",
+          body: sim.question,
           created: { jira: times.question },
         },
         {
@@ -258,7 +267,7 @@ async function http(route: { value: string }, options?: { body?: string }) {
           author: { accountId: "agent" },
           created: times.question,
           updated: sim.edit ? times.edit : times.question,
-          body: "What is the delivery address?",
+          body: sim.question,
         },
         {
           id: "2",
@@ -288,7 +297,13 @@ async function http(route: { value: string }, options?: { body?: string }) {
   throw Error("Unexpected fixture path " + path);
 }
 vi.mock("@forge/api", async () => ({
-  default: { asUser: () => ({ requestJira: http, requestConfluence: http }) },
+  default: {
+    asUser: () => ({
+      requestJira: http,
+      requestConfluence: http,
+      requestTeamworkGraph: sim.graph,
+    }),
+  },
   route: (await import("@forge/api/out/safeUrl")).route,
   getAppContext: () => ({ appAri: { appId: componentId } }),
 }));
@@ -301,6 +316,7 @@ const moduleFor = (name: string) =>
     : name === "agent"
       ? "roundtrip-agent"
       : "roundtrip-manager";
+const testCloud = "faed8717-5035-47ca-a613-47bab5c4c518";
 async function call<T = any>(
   name: string,
   payload: Record<string, unknown> = {},
@@ -315,6 +331,7 @@ async function call<T = any>(
       {
         call: { functionKey: name, payload },
         context: {
+          cloudId: testCloud,
           moduleKey: module,
           extension: {
             project: { id: "20" },
@@ -376,11 +393,14 @@ async function approved() {
 }
 beforeEach(() => {
   sim.data.clear();
+  sim.graph.mockReset();
   Object.assign(sim, {
     site: "first",
     admin: true,
     agent: true,
     canRead: true,
+    policyVersion: 1,
+    question: "What is the delivery address?",
     canPortal: true,
     edit: false,
     provider: 200,
@@ -400,6 +420,150 @@ beforeEach(() => {
       httpSent: 0,
     },
   });
+});
+it("uses only same-site linked Confluence pages after manager and policy checks", async () => {
+  const prefix =
+    "ari:cloud:confluence:faed8717-5035-47ca-a613-47bab5c4c518:page/";
+  vi.stubEnv("ROUNDTRIP_GRAPH_SITES", testCloud);
+  try {
+    expect((await call("setup")).linkedPolicyLookup).toBe(true);
+    const edge = (id: string, title: string) => ({ node: { id, title } });
+    sim.graph.mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        data: {
+          confluencePageLinkedConfluencePages: {
+            edges: [
+              edge(prefix + "72", "Cryogenic storage intake"),
+              edge(prefix + c.page, "Self"),
+              edge("ari:cloud:confluence:other:page/888", "Other site"),
+            ],
+          },
+        },
+      }),
+    });
+    expect(await call("linkedPolicies", { id: c.page })).toEqual([
+      { id: "72", name: "Cryogenic storage intake" },
+    ]);
+    expect(sim.graph).toHaveBeenCalledWith(
+      expect.stringContaining("confluencePageLinkedConfluencePages"),
+      { id: prefix + c.page },
+      "Roundtrip_linkedPolicies",
+    );
+    sim.graph.mockResolvedValue({
+      ok: true,
+      json: async () => ({ errors: [{ message: "restricted" }], data: null }),
+    });
+    await expect(call("linkedPolicies", { id: c.page })).rejects.toThrow(
+      /unavailable/,
+    );
+    sim.graph.mockClear();
+    sim.canRead = false;
+    await expect(call("linkedPolicies", { id: c.page })).rejects.toThrow(/403/);
+    sim.admin = false;
+    await expect(call("linkedPolicies", { id: c.page })).rejects.toThrow(
+      /administrator/,
+    );
+    sim.admin = sim.canRead = true;
+    vi.stubEnv("ROUNDTRIP_GRAPH_SITES", "82fb3464-f074-4ff8-aebe-1ba5ee6d4c4c");
+    expect((await call("setup")).linkedPolicyLookup).toBe(false);
+    await expect(call("linkedPolicies", { id: c.page })).rejects.toThrow(
+      /disabled/,
+    );
+    expect(sim.graph).not.toHaveBeenCalled();
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+it("turns an unfamiliar linked policy and question into a scoped portal intervention", async () => {
+  vi.stubEnv("ROUNDTRIP_GRAPH_SITES", testCloud);
+  try {
+    expect((await call("setup")).state.config).toBeNull();
+    sim.graph.mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        data: {
+          confluencePageLinkedConfluencePages: {
+            edges: [
+              {
+                node: {
+                  id: "ari:cloud:confluence:faed8717-5035-47ca-a613-47bab5c4c518:page/72",
+                  title: "Archive intake",
+                },
+              },
+            ],
+          },
+        },
+      }),
+    });
+    const [linked] = await call("linkedPolicies", { id: c.page });
+    const doc = await call("passage", { id: linked.id });
+    const concept = {
+      ...c,
+      key: "film",
+      label: "Reel identifier",
+      aliases: ["reel identifier"],
+      page: doc.page,
+      passage: doc.text,
+      question: "Which reel should the archive transfer?",
+    };
+    sim.question = "Can you confirm the reel identifier?";
+    const configured = await mutate(0, "config", {
+      config: { days: 30, concepts: [concept] },
+    });
+    const w = window();
+    const initial = await call<Report>("scan", w);
+    const found = initial.groups[0].cases[0];
+    expect(found.verdict).toBe("unknown");
+    const review = await mutate(configured.revision, "review", {
+      ...w,
+      stamp: initial.stamp,
+      token: found.token,
+      review: {
+        concept: "film",
+        decision: "agent",
+        typeConfirmed: true,
+        sourcesChecked: true,
+        note: "Original archive intake and public question checked.",
+      },
+    });
+    const report = await call<Report>("scan", w);
+    expect(report.groups[0].cases[0]).toMatchObject({
+      verdict: "missing",
+      policy: 1,
+    });
+    expect(report.comparisons.targeted.missing).toBe(1);
+    await mutate(review.revision, "publish", { ...w, stamp: report.stamp });
+    expect(await call("portal")).toMatchObject({
+      shown: true,
+      question: concept.question,
+    });
+    expect(await call("portal", {}, moduleFor("portal"), "12")).toMatchObject({
+      shown: false,
+      question: "",
+    });
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+it("pauses agent reuse when the publication policy changes or access is revoked", async () => {
+  const { s, w } = await approved();
+  const draft = await mutate(s.revision, "draft", {
+    rule: { ...s.draft!, mode: "reuse" },
+  });
+  const r = await call<Report>("scan", w);
+  await mutate(draft.revision, "publish", { ...w, stamp: r.stamp });
+  expect((await call("agent")).policyUnavailable).toBe(false);
+  sim.publicBody = "Intake answer supplied on this request";
+  for (const readable of [false, true]) {
+    sim.canRead = readable;
+    sim.policyVersion = readable ? 2 : 1;
+    expect(await call("agent")).toMatchObject({
+      policyUnavailable: true,
+      field: null,
+      answer: sim.publicBody,
+    });
+  }
 });
 it("runs empty install, source review, publish, two portal types, issue answer, rollback and retry", async () => {
   expect((await call("setup")).state.config).toBeNull();

@@ -284,6 +284,79 @@ export async function findPages(title: string) {
   );
   return p.results.map((r) => ({ id: r.id, name: r.title }));
 }
+export async function linkedPolicies(cloud: string, page: string) {
+  const prefix = "ari:cloud:confluence:" + z.uuid().parse(cloud) + ":page/";
+  const response = await api.asUser().requestTeamworkGraph(
+    `query Roundtrip_linkedPolicies($id: ID!) {
+      confluencePageLinkedConfluencePages(id: $id, first: 10) {
+        edges { node { ... on ConfluencePage { id title } } }
+      }
+    }`,
+    { id: prefix + id.parse(page) },
+    "Roundtrip_linkedPolicies",
+  );
+  if (!response.ok) throw new SourceError(response.status, "Teamwork Graph");
+  const result = z
+    .object({
+      errors: z
+        .array(
+          z.object({
+            message: str,
+            extensions: z.object({ code: str.optional() }).nullish(),
+          }),
+        )
+        .optional(),
+      data: z
+        .object({
+          confluencePageLinkedConfluencePages: z
+            .object({
+              edges: z
+                .array(
+                  z
+                    .object({
+                      node: z
+                        .object({ id: str, title: str.nullable() })
+                        .nullable(),
+                    })
+                    .nullable(),
+                )
+                .max(10),
+            })
+            .nullable(),
+        })
+        .nullish(),
+    })
+    .parse(await response.json());
+  const connection = result.data?.confluencePageLinkedConfluencePages;
+  if (result.errors?.length || !connection) {
+    const fault = result.errors?.[0];
+    const code = fault?.extensions?.code;
+    const reason = fault?.message ?? "";
+    // The upstream message can contain identifiers. Return only fixed reasons and a protocol code.
+    const hint = /permission|forbidden|not authorized|denied|scope/i.test(
+      reason,
+    )
+      ? "Check the app's graph permissions in Atlassian Administration."
+      : /query.context|context header|context ari/i.test(reason)
+        ? "The graph did not accept the site context."
+        : /operation name/i.test(reason)
+          ? "The graph rejected the query name."
+          : /validation|unknown argument|cannot query field/i.test(reason)
+            ? "The graph rejected the query schema."
+            : "You can still find a page by title.";
+    const identifier =
+      code && /^[A-Z][A-Z0-9_]{1,60}$/.test(code) ? " (" + code + ")" : "";
+    throw Error("Linked policies are unavailable" + identifier + ". " + hint);
+  }
+  return connection.edges.flatMap((edge) => {
+    const node = edge?.node;
+    if (!node?.title || !node.id.startsWith(prefix)) return [];
+    const local = node.id.slice(prefix.length);
+    return id.safeParse(local).success && local !== page
+      ? [{ id: local, name: node.title }]
+      : [];
+  });
+}
 export async function sources(concepts: Concept[], from?: number) {
   const result: Record<string, Revision[]> = {};
   for (const page of new Set(concepts.map((c) => c.page))) {
