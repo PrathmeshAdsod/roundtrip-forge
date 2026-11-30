@@ -1,10 +1,17 @@
 :root {
+  --ink: #191918;
+  --muted: #5b5952;
+  --line: #dedcd5;
+  --gold: #edbd36;
+  --gold-edge: #936b0d;
+  --gold-tint: #fff9e8;
+  --gold-selected: #faedbd;
   font:
     15px/1.5 -apple-system,
     BlinkMacSystemFont,
     "Segoe UI",
     sans-serif;
-  color: #192f34;
+  color: var(--ink);
   background: white;
   font-synthesis: none;
 }
@@ -22,30 +29,27 @@ textarea {
 }
 button {
   cursor: pointer;
-  background: white;
-  border: 1px solid #b7c6c6;
+  background: var(--ink);
+  border: 1px solid var(--ink);
   border-radius: 5px;
   padding: 0.42rem 0.8rem;
-  color: #23403f;
+  color: #fff;
   font-weight: 550;
 }
 button:hover:enabled {
-  background: #ecf4f2;
+  background: #33322f;
 }
 button:disabled {
-  opacity: 0.52;
+  background: #eeede9;
+  border-color: var(--line);
+  color: #68665f;
   cursor: default;
 }
 button.primary {
-  background: #15524b;
-  border-color: #15524b;
-  color: white;
-}
-button.primary:hover:enabled {
-  background: #0d423d;
+  font-weight: 650;
 }
 :focus-visible {
-  outline: 3px solid #2266cb;
+  outline: 3px solid var(--gold-edge);
   outline-offset: 3px;
 }
 h1,
@@ -71,7 +75,7 @@ h3 {
 small,
 .hint {
   font-size: 0.82rem;
-  color: #4b6265;
+  color: var(--muted);
 }
 small {
   display: block;
@@ -85,7 +89,7 @@ small {
   display: flex;
   align-items: center;
   gap: 18px;
-  border-bottom: 1px solid #d8e0df;
+  border-bottom: 1px solid var(--line);
   padding: 22px 0;
 }
 .brand {
@@ -101,25 +105,32 @@ small {
 }
 header > span {
   padding-left: 18px;
-  border-left: 1px solid #b7c6c6;
-  color: #526568;
+  border-left: 1px solid var(--line);
+  color: var(--muted);
 }
 nav {
   display: flex;
   gap: 18px;
   overflow: auto;
-  border-bottom: 1px solid #d8e0df;
+  border-bottom: 1px solid var(--line);
 }
 nav button {
   border: 0;
   border-radius: 0;
   padding: 14px 0;
   background: transparent;
+  color: var(--ink);
   white-space: nowrap;
 }
+nav button:hover:enabled {
+  background: var(--gold-tint);
+}
 nav [aria-current] {
-  box-shadow: inset 0 -3px #167260;
-  color: #105546;
+  box-shadow: inset 0 -3px var(--gold);
+  font-weight: 700;
+}
+nav button:focus-visible {
+  outline-offset: -3px;
 }
 .workspace section {
   padding: 32px 0;
@@ -143,8 +154,8 @@ footer {
 .empty,
 .coverage,
 .detail {
-  border-left: 4px solid #5d9a88;
-  background: #f2f7f5;
+  border-left: 4px solid var(--gold);
+  background: var(--gold-tint);
   padding: 20px 22px;
   margin: 20px 0;
 }
@@ -161,11 +172,13 @@ footer {
   margin: 22px 0;
 }
 aside {
-  border-right: 1px solid #d8e0df;
+  border-right: 1px solid var(--line);
   padding-right: 16px;
 }
 .topic,
 .case {
+  background: white;
+  color: var(--ink);
   width: 100%;
   text-align: left;
   display: grid;
@@ -177,11 +190,19 @@ aside {
   border: 0;
 }
 .topic.selected {
-  border-left: 3px solid #2a7869;
+  border-left: 3px solid var(--gold-edge);
   border-radius: 0;
-  background: #e9f3ef;
+  background: var(--gold-selected);
+}
+.topic:hover:enabled,
+.case:hover:enabled {
+  background: var(--gold-tint);
+}
+.topic.selected:hover:enabled {
+  background: var(--gold-selected);
 }
 .case {
+  border-color: var(--line);
   border-width: 0 0 1px;
   border-radius: 0;
 }
@@ -190,7 +211,7 @@ aside {
   align-items: center;
   gap: 10px;
   font-size: 0.86rem;
-  color: #445c60;
+  color: var(--muted);
 }
 .tag {
   border-radius: 4px;
@@ -201,12 +222,12 @@ aside {
   font-weight: 550;
 }
 .missing {
-  color: #754407;
-  background: #fff0cf;
+  color: #783e1e;
+  background: #fae7db;
 }
 .available {
-  color: #155849;
-  background: #daf1e8;
+  color: #59430c;
+  background: var(--gold-selected);
 }
 .irrelevant {
   color: #553c7d;
@@ -223,14 +244,14 @@ select,
 textarea {
   max-width: 100%;
   width: 100%;
-  border: 1px solid #9cadaa;
+  border: 1px solid #89867d;
   background: #fff;
   border-radius: 5px;
   padding: 7px 9px;
-  color: #192f34;
+  color: var(--ink);
 }
 input[type="checkbox"] {
-  accent-color: #15524b;
+  accent-color: var(--ink);
   width: 17px;
   height: 17px;
   margin: 0;
@@ -256,11 +277,11 @@ legend {
 }
 .type-row {
   justify-content: space-between;
-  border-bottom: 1px solid #dce4e2;
+  border-bottom: 1px solid var(--line);
   flex-wrap: wrap;
 }
 .detail {
-  background: #f8faf9;
+  background: #faf9f6;
 }
 .detail dl {
   margin: 16px 0;
@@ -273,7 +294,7 @@ legend {
 }
 blockquote {
   margin: 12px 0;
-  border-left: 2px solid #71a397;
+  border-left: 2px solid var(--gold);
   padding: 6px 12px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -282,12 +303,12 @@ blockquote {
 .status {
   padding: 10px 14px;
   margin: 10px 0;
-  background: #fff4d9;
-  color: #5a4116;
+  background: #fbeadf;
+  color: #753c1c;
 }
 .status {
-  background: #edf5f3;
-  color: #244641;
+  background: var(--gold-tint);
+  color: var(--ink);
 }
 summary {
   cursor: pointer;
@@ -301,7 +322,7 @@ details {
   grid-template-columns: minmax(185px, 0.7fr) minmax(0, 1.6fr);
 }
 .studio > div:first-child {
-  border-right: 1px solid #d8e0df;
+  border-right: 1px solid var(--line);
   padding-right: 18px;
 }
 .table-wrap {
@@ -315,7 +336,7 @@ table {
 }
 td,
 th {
-  border-bottom: 1px solid #d4dfdc;
+  border-bottom: 1px solid var(--line);
   padding: 8px 7px;
   text-align: right;
   font-variant-numeric: tabular-nums;
@@ -325,10 +346,13 @@ th:first-child {
 }
 thead th {
   vertical-align: bottom;
-  color: #445c5a;
+  color: var(--muted);
 }
 .chosen {
-  background: #e5f3ed;
+  background: var(--gold-selected);
+}
+.chosen th:first-child {
+  box-shadow: inset 3px 0 var(--gold);
 }
 .metrics {
   display: grid;
@@ -338,7 +362,7 @@ thead th {
 .metrics dt,
 .metrics dd {
   padding: 8px 0;
-  border-bottom: 1px solid #d4dfdc;
+  border-bottom: 1px solid var(--line);
 }
 .metrics dd {
   text-align: right;
@@ -353,9 +377,9 @@ thead th {
 }
 footer {
   padding-top: 14px;
-  border-top: 1px solid #d8e0df;
+  border-top: 1px solid var(--line);
   font-size: 0.85rem;
-  color: #495e60;
+  color: var(--muted);
 }
 .setup-grid form {
   max-width: 680px;
@@ -369,7 +393,7 @@ footer {
   .studio > div:first-child,
   aside {
     border: 0;
-    border-bottom: 1px solid #d8e0df;
+    border-bottom: 1px solid var(--line);
     padding: 0 0 16px;
   }
   .workspace section {
@@ -390,7 +414,7 @@ footer {
 }
 .suggestion {
   padding: 14px 18px;
-  background: #edf5f1;
+  background: var(--gold-tint);
   border-radius: 5px;
   margin: 10px 0;
 }
