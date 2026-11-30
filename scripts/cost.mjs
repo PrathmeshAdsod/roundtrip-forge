@@ -24,6 +24,15 @@ const rates = { compute: 0.000025, reads: 0.055, writes: 1.09, logs: 1.005 };
 const scenarios = [
   ["Development and demo", 12, 100, 20],
   ["Ten judges", 10, 200, 30],
+  ...[10, 20, 30].map((users) => {
+    const workflows = users * 10;
+    return [
+      `${users} monthly active users`,
+      workflows,
+      workflows * 20,
+      workflows * 3,
+    ];
+  }),
   ["100 busy installations", 800, 500000, 50000],
 ];
 const result = scenarios.map(([scenario, loops, portal, agent]) => {
